@@ -426,14 +426,17 @@ namespace GhostWard
                 case State.Manifest: TickManifest(dt); break;
                 case State.Attacking: TickAttacking(); break;
                 case State.Retreating:
-                    // после нападения надолго затихает: удар — событие, а не цикл каждые пять секунд
+                    // после нападения надолго затихает: удар — событие, а не цикл каждые пять секунд.
+                    // Видимая (отогнали) — тает 1.5 с, а не пропадает в один кадр
+                    if (rend.enabled && fade > 0f) { fade = Mathf.MoveTowards(fade, 0f, dt / 1.5f); break; }
                     if (stateTime > 0.3f) Relocate(100f, -1f, lurk: Random.Range(12f, 20f));
                     break;
                 case State.Banished:
-                    mat.SetFloat(DissolveId, Mathf.Clamp01(stateTime / 0.9f));
-                    transform.position += Vector3.up * dt * 0.3f;
-                    voice.volume = Mathf.Max(0f, 1f - stateTime * 2f) * Settings.Sfx;
-                    if (stateTime > 1.4f) Destroy(gameObject);
+                    // изгнана: медленно бледнеет и поднимается, как дым, — без рассыпания на пиксели
+                    fade = Mathf.Clamp01(1f - stateTime / 2.4f);
+                    transform.position += Vector3.up * dt * 0.12f;
+                    voice.volume = Mathf.Max(0f, 1f - stateTime * 0.6f) * Settings.Sfx;
+                    if (stateTime > 2.6f) Destroy(gameObject);
                     break;
             }
 
@@ -505,16 +508,17 @@ namespace GhostWard
                         transform.position += Vector3.Cross(Vector3.up, toCam.normalized) * (Mathf.Sin(Time.time * 0.45f + Seed) * 0.5f * dt * SpeedMul);
                     // и иногда «моргает» — пропадает на миг
                     if (blink > 0f) { blink -= dt; fade = Mathf.MoveTowards(fade, 0f, dt * 10f); }
-                    else if (Random.value < dt * 0.12f) blink = Random.Range(0.1f, 0.25f);
-                    // переставляется ближе только пока на неё не смотрят: под взглядом она стоит
-                    if (!watched || Enraged) nextEvent -= dt;
-                    if (nextEvent < 0.8f) fade = Mathf.Clamp01(nextEvent / 0.8f);
+                    else if (Random.value < dt * 0.04f) blink = Random.Range(0.08f, 0.15f);
+                    // переставляется ближе только пока на неё не смотрят: под взглядом она стоит.
+                    // Уходит медленно — тает 2.5 с, а не исчезает на глазах
+                    if (!watched) nextEvent -= dt;
+                    if (nextEvent < 2.5f) fade = Mathf.Min(fade, Mathf.Clamp01(nextEvent / 2.5f));
                     if (nextEvent <= 0f)
                     {
                         // «моргнул» — и стоит почти там же, но ближе: не прыгает по всей комнате
                         transform.position = game.NearbyPosition(Def, transform.position, 0.85f);
                         fade = 0f;
-                        nextEvent = Random.Range(5f, 8f);
+                        nextEvent = Random.Range(16f, 26f);
                         // банши воет, возникнув на новом месте
                         if (Def.Kind == EntityKind.Banshee) { voice.PlayOneShot(EntitySounds.Special(Def.Kind), 1f); game.OnWail(this); }
                     }
@@ -533,7 +537,7 @@ namespace GhostWard
                         if (nextEvent <= 0f && FlatDistance() > 3f)
                         {
                             Relocate(140f, FlatDistance() * 0.8f, keepState: true);
-                            nextEvent = Random.Range(25f, 35f);
+                            nextEvent = Random.Range(40f, 60f);
                             var jump = EntitySounds.Special(Def.Kind);   // кицунэ кричит, оказавшись за спиной
                             if (jump != null) voice.PlayOneShot(jump, 1f);
                         }
@@ -640,9 +644,9 @@ namespace GhostWard
         void TickRusalka(float dt, bool watched)
         {
             watchedTime = watched ? watchedTime + dt : Mathf.Max(0f, watchedTime - dt);
-            if (watchedTime > 4f)
+            if (watchedTime > 10f)
             {
-                fade = Mathf.MoveTowards(fade, 0f, dt * 2f);
+                fade = Mathf.MoveTowards(fade, 0f, dt * 0.6f);   // медленно уходит «под воду»
                 if (fade <= 0.01f)
                 {
                     voice.PlayOneShot(EntitySounds.Special(Def.Kind), 0.9f);
@@ -796,9 +800,8 @@ namespace GhostWard
         public void Repel()
         {
             if (!Alive) return;
-            rend.enabled = false;
             transform.localScale = baseScale;
-            SetState(State.Retreating);
+            SetState(State.Retreating);   // тает в Retreating, потом прячется
         }
 
         void OnDestroy()

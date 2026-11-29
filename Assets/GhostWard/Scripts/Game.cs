@@ -750,10 +750,15 @@ namespace GhostWard
             float angle = AngleToLair();
             markTime -= dt;
             ui.SetCompass(cam.transform.forward, 0f, markTime > 0f ? (float?)YawTo(lair) : null);
-            if (staticTime > 0f && angle < 35f) glitch = Mathf.Max(glitch, 0.85f);
+            if (staticTime > 0f && angle < 35f) { glitch = Mathf.Max(glitch, 0.85f); Witness(Evidence.Static); }
+            // увиденное приборами — в дневник: игрок сам выбирает улики, но знает, что уже замечал
+            if (tool == Tool.Thermo && thermo < 0.5f) Witness(Evidence.Frost);
+            if (tool == Tool.Emf && emf >= 4.6f) Witness(Evidence.Compass);
+            if (tool == Tool.Thermo && prints.Count > 0 && printsTime < PrintsLife - 1.5f && AngleTo(prints[0].go.transform.position) < 40f) Witness(Evidence.Prints);
             if (silhouetteArmed > 0f && nightVision > 0.9f && angle < 30f && silhouetteCooldown <= 0f)
             {
                 Apparition.Show(target, lair, cam.transform, 0.45f);
+                Witness(Evidence.NightVision);
                 silhouetteArmed = 0f;
                 silhouetteCooldown = 3f;
             }
@@ -873,8 +878,8 @@ namespace GhostWard
             switch (clue)
             {
                 case Evidence.Frost: frostTime = 5f; break;
-                case Evidence.Whisper: PlayAt(ProceduralAudio.Whisper(), lair, 0.9f); break;
-                case Evidence.Knock: PlayAt(ProceduralAudio.Knock(), lair, 1f); break;
+                case Evidence.Whisper: PlayAt(ProceduralAudio.Whisper(), lair, 0.9f); Witness(clue); break;
+                case Evidence.Knock: PlayAt(ProceduralAudio.Knock(), lair, 1f); Witness(clue); break;
                 case Evidence.Static: staticTime = 5f; break;
                 case Evidence.Compass: compassTime = 6f; break;
                 case Evidence.Prints: SpawnPrints(); break;
@@ -894,6 +899,14 @@ namespace GhostWard
             cluesShown.Add(clue);
             CheckJournalHint();
         }
+
+        // игрок заметил улику — пометка «замечено» в дневнике и строка в журнале ночи (только улики этой сущности)
+        void Witness(Evidence e)
+        {
+            if (phase == Phase.Investigate && Catalog.Has(target, e)) ui.NoteClue(e);
+        }
+
+        float AngleTo(Vector3 pos) => Vector3.Angle(cam.transform.forward, pos - cam.transform.position);
 
         float YawTo(Vector3 pos)
         {
@@ -1054,6 +1067,7 @@ namespace GhostWard
                 ui.Message(Loc.F("radio", Loc.T("radio_" + Random.Range(1, RadioAnswerCount + 1))), 3f);
                 if (!radioAnswered && prologue) ui.Hint(Loc.T("h.RadioYes"));
                 radioAnswered = true;
+                Witness(Evidence.Radio);
                 CheckJournalHint();
                 glitch = 1f;
                 AddFear(4f);

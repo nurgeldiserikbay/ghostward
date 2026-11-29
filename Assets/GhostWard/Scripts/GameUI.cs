@@ -61,6 +61,8 @@ namespace GhostWard
         readonly Image[] micBars = new Image[5];
         readonly bool[] marks = new bool[System.Enum.GetValues(typeof(Evidence)).Length];
         readonly List<(UILine box, UILine check)> clueRows = new();
+        readonly List<GameObject> notedTags = new();
+        readonly bool[] noted = new bool[System.Enum.GetValues(typeof(Evidence)).Length];
         EntityKind openedEntry;
         float recBlink;
         GameObject language, settings, tutorial;
@@ -1502,6 +1504,10 @@ namespace GhostWard
                 var text = Label(row, $"<b>{def.Name}</b>\n{def.HowTo}", 27, new Vector2(0.5f, 0.5f), new Vector2(110, 0), Bone);
                 text.rectTransform.sizeDelta = new Vector2(700, 122);
                 text.alignment = TextAnchor.MiddleLeft;
+                var seen = Label(row, Loc.T("noted_tag"), 20, new Vector2(0.5f, 0.5f), new Vector2(-450, -44), new Color(1f, 0.75f, 0.35f));
+                seen.rectTransform.sizeDelta = new Vector2(160, 30);
+                seen.gameObject.SetActive(false);
+                notedTags.Add(seen.gameObject);
                 clueRows.Add((box, check));
             }
 
@@ -1802,12 +1808,26 @@ namespace GhostWard
                 storyBody.text = storyPage <= Progress.StoryUnlocked ? Loc.T($"story_{storyPage}") : Loc.T("story_locked");
         }
 
+        // игрок заметил улику: «замечено» под её клеткой в дневнике, строка в журнале ночи и короткое сообщение
+        public void NoteClue(Evidence e)
+        {
+            int i = (int)e;
+            if (noted[i]) return;
+            noted[i] = true;
+            if (i < notedTags.Count) notedTags[i].SetActive(true);
+            string text = Loc.F("noted", Catalog.Get(e).Name);
+            Log(text, true);
+            Message(text, 2.5f);
+        }
+
         public void ClearEvidence()
         {
             for (int i = 0; i < marks.Length; i++)
             {
                 marks[i] = false;
                 if (i < clueRows.Count) clueRows[i].check.gameObject.SetActive(false);
+                noted[i] = false;
+                if (i < notedTags.Count) notedTags[i].SetActive(false);
             }
             idWrongText = null;
             UpdateIdentify();

@@ -160,7 +160,10 @@ namespace GhostWard
             occlusion = camGo.AddComponent<AROcclusionManager>();
             occlusion.requestedEnvironmentDepthMode = EnvironmentDepthMode.Fastest;
             occlusion.environmentDepthTemporalSmoothingRequested = true;
-            occlusion.requestedOcclusionPreferenceMode = OcclusionPreferenceMode.PreferEnvironmentOcclusion;
+            // глубину не используем для перекрытия: на шумной карте («Fastest») фигура у стены «съедалась» по пикселям
+            // и мерцала. Глубина нужна только для расстановки (карта препятствий, MaxDistance) — сущность
+            // ставим перед стенами сами.
+            occlusion.requestedOcclusionPreferenceMode = OcclusionPreferenceMode.NoOcclusion;
 
             origin.Camera = Cam;
             origin.CameraFloorOffsetObject = offset;
