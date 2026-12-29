@@ -35,6 +35,8 @@ namespace GhostWard
         // Разъярена (ошиблись с именем): не замирает под взглядом. Иначе вблизи, пока на неё смотрят, она стоит
         // и смотрит в ответ — двигается, только когда отвели глаза. Так её можно разглядеть и прогнать.
         public bool Enraged { get; set; }
+        // спит в своём углу: отступив, возвращается туда (Game.OnReturnedHome), а не прячется где попало
+        public bool GoesHome { get; set; }
         const float HoldDistance = 2.4f;
         public float Seed { get; private set; }
 
@@ -429,7 +431,16 @@ namespace GhostWard
                     // после нападения надолго затихает: удар — событие, а не цикл каждые пять секунд.
                     // Видимая (отогнали) — тает 1.5 с, а не пропадает в один кадр
                     if (rend.enabled && fade > 0f) { fade = Mathf.MoveTowards(fade, 0f, dt / 1.5f); break; }
-                    if (stateTime > 0.3f) Relocate(100f, -1f, lurk: Random.Range(12f, 20f));
+                    if (stateTime > 0.3f)
+                    {
+                        if (GoesHome)
+                        {
+                            GoesHome = false;
+                            game.OnReturnedHome(this);
+                            Destroy(gameObject);
+                        }
+                        else Relocate(100f, -1f, lurk: Random.Range(12f, 20f));
+                    }
                     break;
                 case State.Banished:
                     // изгнана: медленно бледнеет и поднимается, как дым, — без рассыпания на пиксели
@@ -487,7 +498,8 @@ namespace GhostWard
         void TickManifest(float dt)
         {
             // чёрного пса видно только в ночном режиме или тепловизоре — иначе едва заметная тень
-            float maxFade = Def.Kind == EntityKind.BlackDog && !game.SeesHidden ? 0.12f : 1f;
+            // видимых лишь во тьме (улика «ночная камера») без неё едва видно
+            float maxFade = Def.Kind == EntityKind.BlackDog && !game.SeesHidden ? 0.12f : game.DimFor(Def) ? 0.45f : 1f;
             if (!Def.Invisible) fade = Mathf.MoveTowards(fade, maxFade, dt * (Arch == EntityKind.Mara ? 3f : 1f));
             bool watched = game.IsInView(transform.position);
 

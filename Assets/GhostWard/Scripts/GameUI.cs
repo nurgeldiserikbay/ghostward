@@ -22,7 +22,6 @@ namespace GhostWard
         public event Action<Lang> LanguageChosen;
         public event Action<Tool> ToolSelected;
         public event Action<Protect> ProtectUsed;
-        public event Action<Lure> LureUsed;
         public event Action SecondChancePressed;
         public event Action BonusSupplyPressed;
         public event Action DailyPressed;
@@ -74,7 +73,7 @@ namespace GhostWard
         Material menuMat;
         Vision overlayStyle;
         readonly List<(Image img, Func<bool> selected)> settingButtons = new();
-        RectTransform toolBar, bagButton, bagPanel;
+        RectTransform bagButton, bagPanel;
         Text readout;
         RawImage candleGlow;
         GameObject journalTools, secondChance, bonusButton, hudBonus, settingsGeneral, settingsSound;
@@ -91,7 +90,7 @@ namespace GhostWard
         float trophyTimer, narrateTimer, hintTimer;
         string modifierName = "";
         static readonly Tool[] ToolOrder = { Tool.Emf, Tool.Thermo, Tool.Night, Tool.Radio };
-        readonly List<(Tool tool, GameObject item)> toolItems = new();
+        readonly List<(Tool tool, Image bg, Text label)> toolRows = new();
         readonly UILine[] viewCorners = new UILine[4];
         Tool currentTool = Tool.Emf;
         Text batteryText;
@@ -99,7 +98,6 @@ namespace GhostWard
         int batteryCells = -1;
         float noiseLevel;
         readonly List<(Protect kind, Text label)> bagRows = new();
-        readonly List<(Lure kind, Text label)> lureRows = new();
         Text nightText, clockText, messageText, supplyText, diagText, dawnText, overText, scanText, phoneText;
         Text entryName, entryOrigin, entryText, entryItem, entryCount;
         RectTransform entryItemIcon, entryGestureIcon, entryContent;
@@ -439,42 +437,14 @@ namespace GhostWard
             candleGlow.color = new Color(1f, 0.7f, 0.35f, 0f);
             candleGlow.raycastTarget = false;
 
-            // один прибор в руке: касание переключает на следующий
-            toolBar = Rect(hud.transform, "Tools", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f));
-            toolBar.anchoredPosition = new Vector2(0, 125);
-            toolBar.sizeDelta = new Vector2(420, 130);
-            var toolBg = toolBar.gameObject.AddComponent<Image>();
-            toolBg.color = Ink;
-            var toolBtn = toolBar.gameObject.AddComponent<UnityEngine.UI.Button>();
-            toolBtn.targetGraphic = toolBg;
-            toolBtn.transition = Selectable.Transition.None;
-            toolBtn.onClick.AddListener(() =>
-            {
-                int i = Array.IndexOf(ToolOrder, currentTool);
-                ToolSelected?.Invoke(ToolOrder[(i + 1) % ToolOrder.Length]);
-            });
-            Frame(toolBar, 420, 130, Dim, 2f);
-            foreach (var t in ToolOrder)
-            {
-                var item = Rect(toolBar, t.ToString(), Vector2.zero, Vector2.one);
-                var icon = Rect(item, "Icon", new Vector2(0f, 0.5f), new Vector2(0f, 0.5f));
-                icon.anchoredPosition = new Vector2(75, 0);
-                icon.localScale = Vector3.one * 0.6f;
-                Icons.ToolIcon(icon, t, Bone);
-                var name = Label(item, Loc.T($"t.{t}.name"), 28, new Vector2(0f, 0.5f), new Vector2(145, 0), Bone);
-                name.alignment = TextAnchor.MiddleLeft;
-                name.rectTransform.pivot = new Vector2(0f, 0.5f);
-                name.rectTransform.sizeDelta = new Vector2(265, 110);
-                name.raycastTarget = false;
-                toolItems.Add((t, item.gameObject));
-            }
-
+            // приборов на экране нет: только показание того, что в руках. Сменить прибор — через рюкзак
             readout = Label(hud.transform, "", 34, new Vector2(0.5f, 0f), new Vector2(0, 225), Bone);
             readout.rectTransform.sizeDelta = new Vector2(900, 56);
             readout.fontStyle = FontStyle.Bold;
+            readout.raycastTarget = false;
             Outline(readout);
 
-            // сумка с защитой — в правом нижнем углу
+            // рюкзак — в правом нижнем углу: приборы и защита
             bagButton = Rect(hud.transform, "Bag", new Vector2(1f, 0f), new Vector2(1f, 0f));
             bagButton.sizeDelta = new Vector2(150, 150);
             bagButton.anchoredPosition = new Vector2(-120, 125);
@@ -484,14 +454,14 @@ namespace GhostWard
             bbtn.targetGraphic = bbg;
             bbtn.transition = Selectable.Transition.None;
             bbtn.onClick.AddListener(() => bagPanel.gameObject.SetActive(!bagPanel.gameObject.activeSelf));
-            Icons.Bag(bagButton, Dim);
+            Icons.Bag(bagButton, Bone);
 
             bagPanel = Rect(hud.transform, "BagPanel", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
             bagPanel.sizeDelta = new Vector2(820, 1300);
             bagPanel.anchoredPosition = new Vector2(0, 60);
             bagPanel.gameObject.AddComponent<Image>().color = new Color(0.008f, 0.032f, 0.016f, 0.93f);
             Frame(bagPanel, 820, 1300, Dim, 3f);
-            // крестик: панель перекрывает кнопку сумки, закрывать надо отсюда
+            // крестик: панель перекрывает кнопку рюкзака, закрывать надо отсюда
             var close = Rect(bagPanel, "Close", new Vector2(1f, 1f), new Vector2(1f, 1f));
             close.sizeDelta = new Vector2(110, 110);
             close.anchoredPosition = new Vector2(-55, -55);
@@ -512,7 +482,39 @@ namespace GhostWard
             x2.raycastTarget = false;
             x2.SetPoints(new[] { new Vector2(-20, 20), new Vector2(20, -20) });
 
-            var bt = Label(bagPanel, Loc.T("bag"), 40, new Vector2(0.5f, 1f), new Vector2(0, -50), Bone);
+            // приборы: в руках один; каждый чувствует только тех, о ком он в преданиях
+            var tt = Label(bagPanel, Loc.T("tools"), 40, new Vector2(0.5f, 1f), new Vector2(0, -50), Bone);
+            tt.rectTransform.sizeDelta = new Vector2(700, 60);
+            tt.fontStyle = FontStyle.Bold;
+            for (int i = 0; i < ToolOrder.Length; i++)
+            {
+                var t = ToolOrder[i];
+                var row = Rect(bagPanel, t.ToString(), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
+                row.sizeDelta = new Vector2(760, 115);
+                row.anchoredPosition = new Vector2(0, -150 - i * 125);
+                var rbg = row.gameObject.AddComponent<Image>();
+                rbg.color = Ink;
+                var rbtn = row.gameObject.AddComponent<UnityEngine.UI.Button>();
+                rbtn.targetGraphic = rbg;
+                rbtn.onClick.AddListener(() =>
+                {
+                    ToolSelected?.Invoke(t);
+                    CloseBag();
+                });
+                Frame(row, 760, 115, Dim, 2f);
+                var icon = Rect(row, "Icon", new Vector2(0f, 0.5f), new Vector2(0f, 0.5f));
+                icon.anchoredPosition = new Vector2(80, 0);
+                icon.localScale = Vector3.one * 0.7f;
+                Icons.ToolIcon(icon, t, Bone);
+                var label = Label(row, "", 30, new Vector2(0f, 0.5f), new Vector2(170, 0), Bone);
+                label.rectTransform.pivot = new Vector2(0f, 0.5f);
+                label.rectTransform.sizeDelta = new Vector2(570, 110);
+                label.alignment = TextAnchor.MiddleLeft;
+                label.raycastTarget = false;
+                toolRows.Add((t, rbg, label));
+            }
+
+            var bt = Label(bagPanel, Loc.T("bag"), 40, new Vector2(0.5f, 1f), new Vector2(0, -660), Bone);
             bt.rectTransform.sizeDelta = new Vector2(700, 60);
             bt.fontStyle = FontStyle.Bold;
             var kinds = new[] { Protect.Circle, Protect.Candle, Protect.Tumar, Protect.Calm };
@@ -520,59 +522,39 @@ namespace GhostWard
             {
                 var k = kinds[i];
                 var row = Rect(bagPanel, k.ToString(), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
-                row.sizeDelta = new Vector2(760, 125);
-                row.anchoredPosition = new Vector2(0, -160 - i * 135);
+                row.sizeDelta = new Vector2(760, 115);
+                row.anchoredPosition = new Vector2(0, -760 - i * 125);
                 var rbg = row.gameObject.AddComponent<Image>();
                 rbg.color = Ink;
                 var rbtn = row.gameObject.AddComponent<UnityEngine.UI.Button>();
                 rbtn.targetGraphic = rbg;
                 rbtn.onClick.AddListener(() => ProtectUsed?.Invoke(k));
-                Frame(row, 760, 125, Dim, 2f);
+                Frame(row, 760, 115, Dim, 2f);
                 var icon = Rect(row, "Icon", new Vector2(0f, 0.5f), new Vector2(0f, 0.5f));
                 icon.anchoredPosition = new Vector2(80, 0);
-                icon.localScale = Vector3.one * 0.8f;
+                icon.localScale = Vector3.one * 0.75f;
                 Icons.ProtectIcon(icon, k, Bone);
                 var label = Label(row, "", 30, new Vector2(0f, 0.5f), new Vector2(170, 0), Bone);
                 label.rectTransform.pivot = new Vector2(0f, 0.5f);
-                label.rectTransform.sizeDelta = new Vector2(570, 130);
+                label.rectTransform.sizeDelta = new Vector2(570, 112);
                 label.alignment = TextAnchor.MiddleLeft;
+                label.raycastTarget = false;
                 bagRows.Add((k, label));
             }
-
-            // приманки: проверить догадку — «своя» сущность откликнется
-            var lt = Label(bagPanel, Loc.T("lures"), 36, new Vector2(0.5f, 1f), new Vector2(0, -735), Bone);
-            lt.rectTransform.sizeDelta = new Vector2(700, 56);
-            lt.fontStyle = FontStyle.Bold;
-            var lures = new[] { Lure.Photo, Lure.Yarn, Lure.Meat, Lure.MusicBox };
-            for (int i = 0; i < lures.Length; i++)
-            {
-                var k = lures[i];
-                var row = Rect(bagPanel, k.ToString(), new Vector2(0.5f, 1f), new Vector2(0.5f, 1f));
-                row.sizeDelta = new Vector2(760, 125);
-                row.anchoredPosition = new Vector2(0, -830 - i * 135);
-                var rbg = row.gameObject.AddComponent<Image>();
-                rbg.color = Ink;
-                var rbtn = row.gameObject.AddComponent<UnityEngine.UI.Button>();
-                rbtn.targetGraphic = rbg;
-                rbtn.onClick.AddListener(() => LureUsed?.Invoke(k));
-                Frame(row, 760, 125, Dim, 2f);
-                var icon = Rect(row, "Icon", new Vector2(0f, 0.5f), new Vector2(0f, 0.5f));
-                icon.anchoredPosition = new Vector2(80, 0);
-                icon.localScale = Vector3.one * 0.8f;
-                Icons.LureIcon(icon, k, Bone);
-                var label = Label(row, "", 28, new Vector2(0f, 0.5f), new Vector2(170, 0), Bone);
-                label.rectTransform.pivot = new Vector2(0f, 0.5f);
-                label.rectTransform.sizeDelta = new Vector2(570, 120);
-                label.alignment = TextAnchor.MiddleLeft;
-                lureRows.Add((k, label));
-            }
             bagPanel.gameObject.SetActive(false);
+            SetTool(currentTool);
         }
 
         public void SetTool(Tool tool)
         {
             currentTool = tool;
-            foreach (var (t, item) in toolItems) item.SetActive(t == tool);
+            foreach (var (t, bg, label) in toolRows)
+            {
+                bool inHand = t == tool;
+                bg.color = inHand ? new Color(0.07f, 0.2f, 0.1f, 0.95f) : Ink;
+                label.text = $"<b>{Loc.T($"t.{t}.name")}</b>" + (inHand ? $"  <color=#7FFF8F><size=22>● {Loc.T("in_hand")}</size></color>" : "")
+                             + $"\n<size=22>{Loc.T($"t.{t}.bag")}</size>";
+            }
         }
 
         public void SetToolReadout(string text, Color color)
@@ -585,9 +567,7 @@ namespace GhostWard
         {
             if (inv == null) return;
             foreach (var (k, label) in bagRows)
-                label.text = $"<b>{Loc.T($"p.{k}.name")}</b>  ×{inv.Count(k)}\n<size=24>{Loc.T($"p.{k}.desc")}</size>";
-            foreach (var (k, label) in lureRows)
-                label.text = $"<b>{Loc.T($"l.{k}.name")}</b>  ×{inv.Count(k)}\n<size=22>{Loc.T($"l.{k}.desc")}</size>";
+                label.text = $"<b>{Loc.T($"p.{k}.name")}</b>  ×{inv.Count(k)}\n<size=22>{Loc.T($"p.{k}.desc")}</size>";
         }
 
         public void CloseBag() => bagPanel.gameObject.SetActive(false);
@@ -1479,7 +1459,7 @@ namespace GhostWard
                 var btn = row.gameObject.AddComponent<UnityEngine.UI.Button>();
                 btn.targetGraphic = bg;
                 btn.transition = Selectable.Transition.None;
-                btn.onClick.AddListener(() => ToggleClue(index));
+                // знаки — справочник: отмечать и угадывать по ним больше не нужно
 
                 var box = Rect(row, "Box", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f)).gameObject.AddComponent<UILine>();
                 box.rectTransform.anchoredPosition = new Vector2(-450, 0);
@@ -1488,6 +1468,7 @@ namespace GhostWard
                 box.color = Bone;
                 box.raycastTarget = false;
                 box.SetPoints(new[] { new Vector2(-24, 24), new Vector2(24, 24), new Vector2(24, -24), new Vector2(-24, -24) });
+                box.gameObject.SetActive(false);
                 var check = Rect(row, "Check", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f)).gameObject.AddComponent<UILine>();
                 check.rectTransform.anchoredPosition = new Vector2(-450, 0);
                 check.Thickness = 7f;
@@ -1497,12 +1478,12 @@ namespace GhostWard
                 check.gameObject.SetActive(false);
 
                 var icon = Rect(row, "Icon", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f));
-                icon.anchoredPosition = new Vector2(-350, 0);
+                icon.anchoredPosition = new Vector2(-420, 0);
                 icon.localScale = Vector3.one * 0.7f;
                 Icons.Clue(icon, def.Kind, Bone);
 
-                var text = Label(row, $"<b>{def.Name}</b>\n{def.HowTo}", 27, new Vector2(0.5f, 0.5f), new Vector2(110, 0), Bone);
-                text.rectTransform.sizeDelta = new Vector2(700, 122);
+                var text = Label(row, $"<b>{def.Name}</b>\n{def.HowTo}", 27, new Vector2(0.5f, 0.5f), new Vector2(60, 0), Bone);
+                text.rectTransform.sizeDelta = new Vector2(800, 122);
                 text.alignment = TextAnchor.MiddleLeft;
                 var seen = Label(row, Loc.T("noted_tag"), 20, new Vector2(0.5f, 0.5f), new Vector2(-450, -44), new Color(1f, 0.75f, 0.35f));
                 seen.rectTransform.sizeDelta = new Vector2(160, 30);
@@ -2364,7 +2345,6 @@ namespace GhostWard
 
         public bool IsOverButton(Vector2 screen) =>
             hud.activeSelf && (RectTransformUtility.RectangleContainsScreenPoint(journalButton, screen, null)
-                               || RectTransformUtility.RectangleContainsScreenPoint(toolBar, screen, null)
                                || RectTransformUtility.RectangleContainsScreenPoint(bagButton, screen, null)
                                || bagPanel.gameObject.activeSelf && RectTransformUtility.RectangleContainsScreenPoint(bagPanel, screen, null));
 
